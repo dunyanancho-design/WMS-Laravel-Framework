@@ -1,0 +1,46 @@
+<?php
+
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\InboundController;
+use App\Http\Controllers\InventoryController;
+use App\Http\Controllers\LabelController;
+use App\Http\Controllers\MasterDataController;
+use App\Http\Controllers\OutboundController;
+use App\Http\Controllers\StockMovementController;
+use App\Http\Controllers\StockTransferAdjustController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+
+Route::get('/inbound', [InboundController::class, 'create'])->name('inbound.create');
+Route::post('/inbound', [InboundController::class, 'store'])->name('inbound.store');
+
+Route::get('/outbound', [OutboundController::class, 'create'])->name('outbound.create');
+Route::post('/outbound', [OutboundController::class, 'store'])->name('outbound.store');
+
+Route::get('/transfer-adjust', [StockTransferAdjustController::class, 'index'])->name('stock.transfer-adjust');
+Route::post('/transfer', [StockTransferAdjustController::class, 'transfer'])->name('stock.transfer');
+Route::post('/adjust', [StockTransferAdjustController::class, 'adjust'])->name('stock.adjust');
+
+Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+
+Route::get('/movements', [StockMovementController::class, 'index'])->name('movements.index');
+Route::get('/movements/export', [StockMovementController::class, 'exportCsv'])->name('movements.export');
+
+Route::get('/labels', [LabelController::class, 'index'])->name('labels.index');
+
+Route::prefix('master')->name('master.')->group(function () {
+    Route::get('/', [MasterDataController::class, 'index'])->name('index');
+
+    Route::post('/categories', [MasterDataController::class, 'storeCategory'])->name('categories.store');
+    Route::patch('/categories/{category}/toggle', [MasterDataController::class, 'toggleCategory'])->name('categories.toggle');
+
+    Route::post('/warehouses', [MasterDataController::class, 'storeWarehouse'])->name('warehouses.store');
+    Route::patch('/warehouses/{warehouse}/toggle', [MasterDataController::class, 'toggleWarehouse'])->name('warehouses.toggle');
+
+    Route::post('/locations', [MasterDataController::class, 'storeLocation'])->name('locations.store');
+    Route::patch('/locations/{location}/toggle', [MasterDataController::class, 'toggleLocation'])->name('locations.toggle');
+
+    Route::post('/products', [MasterDataController::class, 'storeProduct'])->name('products.store');
+    Route::patch('/products/{product}/toggle', [MasterDataController::class, 'toggleProduct'])->name('products.toggle');
+});
