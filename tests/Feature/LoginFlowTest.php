@@ -110,4 +110,22 @@ class LoginFlowTest extends TestCase
 
         $this->assertGuest();
     }
+	
+	public function test_login_page_shows_an_email_form(): void
+    {
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('name="email"', false)
+            ->assertSee(route('login.send'), false);
+    }
+	
+	public function test_code_page_renders_with_the_pending_email(): void
+    {
+        $this->withSession(['login.email' => 'someone@example.com'])
+            ->get('/login/code')
+            ->assertOk()
+            ->assertSee('someone@example.com')
+            ->assertSee('name="code"', false);
+    }
+	
 }
