@@ -4,17 +4,23 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InboundController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\LabelController;
+use App\Http\Controllers\LoginController;
 use App\Http\Controllers\MasterDataController;
 use App\Http\Controllers\OutboundController;
 use App\Http\Controllers\StockMovementController;
 use App\Http\Controllers\StockTransferAdjustController;
 use Illuminate\Support\Facades\Route;
 
-// หน้าล็อกอิน: ต้องเข้าได้โดยไม่ต้องล็อกอิน (อยู่นอกกลุ่ม auth)
-Route::get('/login', fn () => view('auth.login'))->name('login');
+// ส่วนล็อกอิน: ต้องเข้าได้โดยไม่ต้องล็อกอิน (อยู่นอกกลุ่ม auth)
+Route::get('/login', [LoginController::class, 'showEmailForm'])->name('login');
+Route::post('/login', [LoginController::class, 'sendCode'])->name('login.send');
+Route::get('/login/code', [LoginController::class, 'showCodeForm'])->name('login.code');
+Route::post('/login/code', [LoginController::class, 'verifyCode'])->name('login.verify');
 
 // ทุกหน้าที่เหลือต้องล็อกอินก่อน
 Route::middleware('auth')->group(function () {
+
+    Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
 
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
