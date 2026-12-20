@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\OtpService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
@@ -126,6 +127,18 @@ class LoginFlowTest extends TestCase
             ->assertOk()
             ->assertSee('someone@example.com')
             ->assertSee('name="code"', false);
+    }
+	
+	public function test_mail_failure_is_logged_and_does_not_reveal_the_account(): void
+    {
+        Log::spy();
+        Mail::shouldReceive('to')->andThrow(new \RuntimeException('SMTP down'));
+        $user = User::factory()->create();
+
+        $this->post('/login', ['email' => $user->email])
+            ->assertRedirect('/login/code');
+
+        Log::shouldHaveReceived('error')->once();
     }
 	
 }

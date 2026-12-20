@@ -8,8 +8,10 @@ use App\Services\OtpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\View\View;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 class LoginController extends Controller
 {
@@ -31,7 +33,15 @@ class LoginController extends Controller
 
         if ($user) {
             $code = $this->otp->issue($user, $request->ip());
-            Mail::to($user->email)->send(new LoginOtpMail($code, OtpService::TTL_MINUTES));
+
+            try {
+                Mail::to($user->email)->send(new LoginOtpMail($code, OtpService::TTL_MINUTES));
+            } catch (\Throwable $e) {
+                Log::error('Could not send login OTP email', [
+                    'user_id' => $user->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
 
         // ตอบเหมือนกันเสมอ ไม่บอกว่าอีเมลนี้มีในระบบหรือไม่
