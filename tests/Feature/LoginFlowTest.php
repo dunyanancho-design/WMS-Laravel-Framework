@@ -141,4 +141,14 @@ class LoginFlowTest extends TestCase
         Log::shouldHaveReceived('error')->once();
     }
 	
+	public function test_dashboard_shows_a_logout_form_for_signed_in_users(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get('/')
+            ->assertOk()
+            ->assertSee('action="'.route('logout').'"', false)
+            ->assertSee('ออกจากระบบ');
+    }
+	
 }

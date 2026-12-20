@@ -81,6 +81,18 @@
                     {{ $rightSlot }}
                 @endisset
 
+                {{-- เพิ่มใหม่: ปุ่มออกจากระบบ (ต้องเป็น POST + @csrf) --}}
+                @auth
+                    <form method="POST" action="{{ route('logout') }}" class="flex items-center gap-2">
+                        @csrf
+                        <span class="hidden xl:inline text-[11px] text-slate-400 max-w-[10rem] truncate">{{ auth()->user()->name }}</span>
+                        <button type="submit"
+                            class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 border border-slate-700 hover:bg-slate-800 hover:text-white">
+                            ออกจากระบบ
+                        </button>
+                    </form>
+                @endauth
+
                 <button type="button" onclick="document.getElementById('mobile-nav').classList.toggle('hidden')"
                     class="lg:hidden inline-flex items-center justify-center p-2 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white"
                     aria-label="เปิดปิดเมนู">
