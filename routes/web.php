@@ -13,9 +13,13 @@ use Illuminate\Support\Facades\Route;
 
 // ส่วนล็อกอิน: ต้องเข้าได้โดยไม่ต้องล็อกอิน (อยู่นอกกลุ่ม auth)
 Route::get('/login', [LoginController::class, 'showEmailForm'])->name('login');
-Route::post('/login', [LoginController::class, 'sendCode'])->name('login.send');
+Route::post('/login', [LoginController::class, 'sendCode'])
+    ->middleware('throttle:login-send')
+    ->name('login.send');
 Route::get('/login/code', [LoginController::class, 'showCodeForm'])->name('login.code');
-Route::post('/login/code', [LoginController::class, 'verifyCode'])->name('login.verify');
+Route::post('/login/code', [LoginController::class, 'verifyCode'])
+    ->middleware('throttle:login-verify')
+    ->name('login.verify');
 
 // ทุกหน้าที่เหลือต้องล็อกอินก่อน
 Route::middleware('auth')->group(function () {
