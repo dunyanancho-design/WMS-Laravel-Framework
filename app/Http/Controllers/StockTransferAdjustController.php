@@ -43,6 +43,7 @@ class StockTransferAdjustController extends Controller
     public function transfer(Request $request, StockService $stockService)
     {
         $validated = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'document_no'     => ['required', 'string', 'max:50'],
             'source_stock_id' => ['required', 'exists:warehouse_stocks,id'],
             'to_location_id'  => ['nullable', 'exists:locations,id'],
@@ -51,14 +52,29 @@ class StockTransferAdjustController extends Controller
             'note'            => ['nullable', 'string', 'max:500'],
         ]);
 
+        $userId  = (int) $request->user()->id;
+        $baseKey = trim((string) ($validated['idempotency_key'] ?? ''));
+
+        if ($baseKey === '') {
+            $baseKey = 'transfer:' . $userId . ':' . hash('sha256', json_encode([
+                'document_no'     => $validated['document_no'],
+                'source_stock_id' => (int) $validated['source_stock_id'],
+                'to_location_id'  => $validated['to_location_id'] ?? null,
+                'quantity'        => (int) $validated['quantity'],
+                'reference'       => $validated['reference'] ?? null,
+            ]));
+        }
+
         try {
-            DB::transaction(function () use ($validated, $stockService) {
+            DB::transaction(function () use ($validated, $userId, $baseKey, $stockService) {
                 $source = WarehouseStock::with(['product', 'lot', 'location'])
                     ->whereKey($validated['source_stock_id'])
                     ->lockForUpdate()
                     ->firstOrFail();
 
-                $toLocationId = $validated['to_location_id'] ?? null;
+                $toLocationId = isset($validated['to_location_id']) && $validated['to_location_id'] !== ''
+                    ? (int) $validated['to_location_id']
+                    : null;
 
                 if ((int) $source->location_id === (int) $toLocationId) {
                     throw new RuntimeException('พิกัดปลายทางต้องแตกต่างจากพิกัดต้นทางครับ');
@@ -74,32 +90,39 @@ class StockTransferAdjustController extends Controller
                 $qty      = (int) $validated['quantity'];
                 $unitCost = $source->lot?->unit_cost ?? $source->product?->unit_cost ?? 0;
 
+                $outKey = substr(hash('sha256', $baseKey . ':out'), 0, 120);
+                $inKey  = substr(hash('sha256', $baseKey . ':in'), 0, 120);
+
                 // 1. ตัดออกจากพิกัดเดิม
                 $stockService->adjust([
-                    'document_no'    => $validated['document_no'],
-                    'type'           => 'transfer_out',
-                    'warehouse_id'   => $source->warehouse_id,
-                    'location_id'    => $source->location_id,
-                    'product_id'     => $source->product_id,
-                    'product_lot_id' => $source->product_lot_id,
-                    'quantity_delta' => -$qty,
-                    'unit_cost'      => $unitCost,
-                    'reference'      => $validated['reference'] ?? null,
-                    'note'           => $validated['note'] ?? 'ย้ายออกไปยังพิกัด #' . ($toLocationId ?? 'ไม่ระบุ'),
+                    'document_no'     => $validated['document_no'],
+                    'type'            => 'transfer_out',
+                    'warehouse_id'    => $source->warehouse_id,
+                    'location_id'     => $source->location_id,
+                    'product_id'      => $source->product_id,
+                    'product_lot_id'  => $source->product_lot_id,
+                    'user_id'         => $userId,
+                    'idempotency_key' => $outKey,
+                    'quantity_delta'  => -$qty,
+                    'unit_cost'       => $unitCost,
+                    'reference'       => $validated['reference'] ?? null,
+                    'note'            => $validated['note'] ?? 'ย้ายออกไปยังพิกัด #' . ($toLocationId ?? 'ไม่ระบุ'),
                 ]);
 
                 // 2. เพิ่มเข้าพิกัดใหม่
                 $stockService->adjust([
-                    'document_no'    => $validated['document_no'],
-                    'type'           => 'transfer_in',
-                    'warehouse_id'   => $source->warehouse_id,
-                    'location_id'    => $toLocationId,
-                    'product_id'     => $source->product_id,
-                    'product_lot_id' => $source->product_lot_id,
-                    'quantity_delta' => $qty,
-                    'unit_cost'      => $unitCost,
-                    'reference'      => $validated['reference'] ?? null,
-                    'note'           => $validated['note'] ?? 'ย้ายมาจากพิกัด #' . ($source->location_id ?? 'ไม่ระบุ'),
+                    'document_no'     => $validated['document_no'],
+                    'type'            => 'transfer_in',
+                    'warehouse_id'    => $source->warehouse_id,
+                    'location_id'     => $toLocationId,
+                    'product_id'      => $source->product_id,
+                    'product_lot_id'  => $source->product_lot_id,
+                    'user_id'         => $userId,
+                    'idempotency_key' => $inKey,
+                    'quantity_delta'  => $qty,
+                    'unit_cost'       => $unitCost,
+                    'reference'       => $validated['reference'] ?? null,
+                    'note'            => $validated['note'] ?? 'ย้ายมาจากพิกัด #' . ($source->location_id ?? 'ไม่ระบุ'),
                 ]);
             });
         } catch (RuntimeException $e) {
@@ -116,16 +139,30 @@ class StockTransferAdjustController extends Controller
     public function adjust(Request $request, StockService $stockService)
     {
         $validated = $request->validate([
-            'document_no' => ['required', 'string', 'max:50'],
-            'stock_id'    => ['required', 'exists:warehouse_stocks,id'],
-            'mode'        => ['required', 'in:set,delta'],
-            'quantity'    => ['required', 'integer'],
-            'reference'   => ['nullable', 'string', 'max:100'],
-            'note'        => ['nullable', 'string', 'max:500'],
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
+            'document_no'     => ['required', 'string', 'max:50'],
+            'stock_id'        => ['required', 'exists:warehouse_stocks,id'],
+            'mode'            => ['required', 'in:set,delta'],
+            'quantity'        => ['required', 'integer'],
+            'reference'       => ['nullable', 'string', 'max:100'],
+            'note'            => ['nullable', 'string', 'max:500'],
         ]);
 
+        $userId  = (int) $request->user()->id;
+        $baseKey = trim((string) ($validated['idempotency_key'] ?? ''));
+
+        if ($baseKey === '') {
+            $baseKey = 'adjust:' . $userId . ':' . hash('sha256', json_encode([
+                'document_no' => $validated['document_no'],
+                'stock_id'    => (int) $validated['stock_id'],
+                'mode'        => $validated['mode'],
+                'quantity'    => (int) $validated['quantity'],
+                'reference'   => $validated['reference'] ?? null,
+            ]));
+        }
+
         try {
-            DB::transaction(function () use ($validated, $stockService) {
+            DB::transaction(function () use ($validated, $userId, $baseKey, $stockService) {
                 $stock = WarehouseStock::with(['product', 'lot'])
                     ->whereKey($validated['stock_id'])
                     ->lockForUpdate()
@@ -147,18 +184,21 @@ class StockTransferAdjustController extends Controller
                 }
 
                 $unitCost = $stock->lot?->unit_cost ?? $stock->product?->unit_cost ?? 0;
+                $adjKey   = substr(hash('sha256', $baseKey . ':adjust'), 0, 120);
 
                 $stockService->adjust([
-                    'document_no'    => $validated['document_no'],
-                    'type'           => 'adjust',
-                    'warehouse_id'   => $stock->warehouse_id,
-                    'location_id'    => $stock->location_id,
-                    'product_id'     => $stock->product_id,
-                    'product_lot_id' => $stock->product_lot_id,
-                    'quantity_delta' => $delta,
-                    'unit_cost'      => $unitCost,
-                    'reference'      => $validated['reference'] ?? null,
-                    'note'           => $validated['note'] ?? 'ปรับยอดตรวจนับสต็อก',
+                    'document_no'     => $validated['document_no'],
+                    'type'            => 'adjust',
+                    'warehouse_id'    => $stock->warehouse_id,
+                    'location_id'     => $stock->location_id,
+                    'product_id'      => $stock->product_id,
+                    'product_lot_id'  => $stock->product_lot_id,
+                    'user_id'         => $userId,
+                    'idempotency_key' => $adjKey,
+                    'quantity_delta'  => $delta,
+                    'unit_cost'       => $unitCost,
+                    'reference'       => $validated['reference'] ?? null,
+                    'note'            => $validated['note'] ?? 'ปรับยอดตรวจนับสต็อก',
                 ]);
             });
         } catch (RuntimeException $e) {

@@ -18,12 +18,18 @@ class StockMovement extends Model
         'product_id',
         'product_lot_id',
         'user_id',
+        'idempotency_key',
         'quantity_delta',
         'balance_before',
         'balance_after',
         'unit_cost',
         'reference',
         'note',
+        'voided_at',
+        'voided_by',
+        'void_reason',
+        'reversal_of_id',
+        'reversal_movement_id',
     ];
 
     protected $casts = [
@@ -31,6 +37,7 @@ class StockMovement extends Model
         'balance_before' => 'integer',
         'balance_after'  => 'integer',
         'unit_cost'      => 'decimal:2',
+        'voided_at'      => 'datetime',
     ];
 
     public function warehouse(): BelongsTo
@@ -56,5 +63,20 @@ class StockMovement extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function voidedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by');
+    }
+
+    public function reversalOf(): BelongsTo
+    {
+        return $this->belongsTo(StockMovement::class, 'reversal_of_id');
+    }
+
+    public function reversalMovement(): BelongsTo
+    {
+        return $this->belongsTo(StockMovement::class, 'reversal_movement_id');
     }
 }

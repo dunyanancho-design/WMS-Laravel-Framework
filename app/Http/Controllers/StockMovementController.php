@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Product;
 use App\Models\StockMovement;
 use App\Models\Warehouse;
+use App\Services\StockService;
 use Illuminate\Http\Request;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StockMovementController extends Controller
@@ -46,6 +48,65 @@ class StockMovementController extends Controller
         ));
     }
 
+    public function document(string $documentNo)
+    {
+        $movements = StockMovement::query()
+            ->with([
+                'warehouse',
+                'location',
+                'product',
+                'lot',
+                'user',
+                'voidedBy',
+                'reversalOf',
+                'reversalMovement',
+            ])
+            ->where('document_no', $documentNo)
+            ->orderBy('id')
+            ->get();
+
+        abort_if($movements->isEmpty(), 404);
+
+        $first = $movements->first();
+
+        $summary = [
+            'line_count'   => $movements->count(),
+            'inbound_qty'  => $movements->where('quantity_delta', '>', 0)->sum('quantity_delta'),
+            'outbound_qty' => abs((int) $movements->where('quantity_delta', '<', 0)->sum('quantity_delta')),
+            'net_delta'    => $movements->sum('quantity_delta'),
+        ];
+
+        return view('movements.document', compact(
+            'documentNo',
+            'first',
+            'movements',
+            'summary'
+        ));
+    }
+
+    public function reverse(Request $request, StockMovement $movement, StockService $stockService)
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        try {
+            $reversal = $stockService->reverse(
+                $movement,
+                trim($validated['reason']),
+                (int) $request->user()->id
+            );
+        } catch (RuntimeException $e) {
+            return back()
+                ->withInput()
+                ->withErrors(['reverse' => $e->getMessage()]);
+        }
+
+        return redirect()
+            ->route('movements.document', $reversal->document_no)
+            ->with('status', "สร้างใบกลับยอด {$reversal->document_no} สำหรับรายการ #{$movement->id} เรียบร้อยแล้ว");
+    }
+
     public function exportCsv(Request $request): StreamedResponse
     {
         $filters = [
@@ -82,6 +143,8 @@ class StockMovementController extends Controller
                 'ต้นทุน/หน่วย',
                 'อ้างอิง',
                 'หมายเหตุ',
+                'สถานะยกเลิก',
+                'เหตุผลที่ยกเลิก',
             ]);
 
             foreach ($rows as $mv) {
@@ -99,6 +162,8 @@ class StockMovementController extends Controller
                     $mv->unit_cost,
                     $mv->reference,
                     $mv->note,
+                    $mv->voided_at ? optional($mv->voided_at)->format('Y-m-d H:i:s') : '',
+                    $mv->void_reason,
                 ]);
             }
 
@@ -111,7 +176,7 @@ class StockMovementController extends Controller
     private function buildFilteredQuery(array $filters)
     {
         return StockMovement::query()
-            ->with(['warehouse', 'location', 'product', 'lot'])
+            ->with(['warehouse', 'location', 'product', 'lot', 'voidedBy', 'reversalMovement'])
             ->when($filters['q'] !== '', function ($q) use ($filters) {
                 $term = $filters['q'];
                 $q->where(function ($sub) use ($term) {
