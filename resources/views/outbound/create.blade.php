@@ -38,8 +38,9 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('outbound.store') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-5">
+        <form id="outbound-form" method="POST" action="{{ route('outbound.store') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-5">
             @csrf
+            <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
@@ -112,7 +113,7 @@
                 <a href="{{ route('dashboard') }}" class="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50">
                     ยกเลิก
                 </a>
-                <button type="submit" class="px-5 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold shadow-sm">
+                <button id="outbound-submit-btn" type="submit" class="px-5 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm">
                     ยืนยันการเบิกทั้งหมด
                 </button>
             </div>
@@ -268,6 +269,16 @@
             }
             btn.closest('.outbound-row').remove();
         }
+
+        const outboundForm = document.getElementById('outbound-form');
+        const outboundSubmitBtn = document.getElementById('outbound-submit-btn');
+        outboundForm.addEventListener('submit', () => {
+            if (outboundSubmitBtn.disabled) {
+                return;
+            }
+            outboundSubmitBtn.disabled = true;
+            outboundSubmitBtn.textContent = 'กำลังบันทึก...';
+        });
     </script>
 </body>
 </html>

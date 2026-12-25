@@ -39,8 +39,10 @@
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <!-- ฟอร์ม 1: ย้ายพิกัด (Bin Transfer) -->
-            <form method="POST" action="{{ route('stock.transfer') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+            <form id="transfer-form" method="POST" action="{{ route('stock.transfer') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
                 @csrf
+                <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
+
                 <div class="border-b border-slate-100 pb-3">
                     <h2 class="font-semibold text-slate-900">1. ย้ายพิกัดจัดเก็บ (Bin Transfer)</h2>
                     <p class="text-xs text-slate-500">ย้ายสินค้าและล็อตเดิมไปยังพิกัดใหม่ในคลังเดียวกัน</p>
@@ -100,14 +102,16 @@
                         class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
                 </div>
 
-                <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold">
+                <button id="transfer-submit-btn" type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold">
                     ยืนยันการย้ายพิกัด
                 </button>
             </form>
 
             <!-- ฟอร์ม 2: ปรับยอดตรวจนับ (Stock Adjustment) -->
-            <form method="POST" action="{{ route('stock.adjust') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
+            <form id="adjust-form" method="POST" action="{{ route('stock.adjust') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-4">
                 @csrf
+                <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
+
                 <div class="border-b border-slate-100 pb-3">
                     <h2 class="font-semibold text-slate-900">2. ปรับยอดตรวจนับ (Stock Adjustment)</h2>
                     <p class="text-xs text-slate-500">ตั้งยอดคงเหลือใหม่ตามผลตรวจนับจริง หรือปรับผลต่าง (+/-)</p>
@@ -163,7 +167,7 @@
                         class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
                 </div>
 
-                <button type="submit" class="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-700 text-white text-sm font-semibold">
+                <button id="adjust-submit-btn" type="submit" class="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold">
                     ยืนยันการปรับยอดสต็อก
                 </button>
             </form>
@@ -234,6 +238,24 @@
             }
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
+
+        function bindSubmitLock(formId, btnId) {
+            const form = document.getElementById(formId);
+            const btn = document.getElementById(btnId);
+            if (!form || !btn) {
+                return;
+            }
+            form.addEventListener('submit', () => {
+                if (btn.disabled) {
+                    return;
+                }
+                btn.disabled = true;
+                btn.textContent = 'กำลังบันทึก...';
+            });
+        }
+
+        bindSubmitLock('transfer-form', 'transfer-submit-btn');
+        bindSubmitLock('adjust-form', 'adjust-submit-btn');
     </script>
 </body>
 </html>
