@@ -41,6 +41,14 @@
             'pattern' => 'labels.*',
         ],
     ];
+
+    if (\Illuminate\Support\Facades\Gate::allows('manage-users')) {
+        $navItems[] = [
+            'label'   => 'จัดการผู้ใช้',
+            'route'   => 'admin.users.index',
+            'pattern' => 'admin.users.*',
+        ];
+    }
 @endphp
 
 <header class="bg-slate-900 text-white shadow sticky top-0 z-30">
@@ -75,13 +83,12 @@
                 @endforeach
             </nav>
 
-            <!-- Right Slot (เช่น Warehouse Filter ในหน้า Dashboard) -->
+            <!-- Right Slot -->
             <div class="flex items-center gap-2 shrink-0">
                 @isset($rightSlot)
                     {{ $rightSlot }}
                 @endisset
 
-                {{-- เพิ่มใหม่: ปุ่มออกจากระบบ (ต้องเป็น POST + @csrf) --}}
                 @auth
                     <form method="POST" action="{{ route('logout') }}" class="flex items-center gap-2">
                         @csrf

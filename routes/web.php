@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InboundController;
 use App\Http\Controllers\InventoryController;
@@ -21,8 +22,8 @@ Route::post('/login/code', [LoginController::class, 'verifyCode'])
     ->middleware('throttle:login-verify')
     ->name('login.verify');
 
-// ทุกหน้าที่เหลือต้องล็อกอินก่อน
-Route::middleware('auth')->group(function () {
+// ทุกหน้าที่เหลือต้องล็อกอินและต้องยังเปิดใช้งานบัญชีอยู่
+Route::middleware(['auth', 'active.user'])->group(function () {
 
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
 
@@ -60,5 +61,15 @@ Route::middleware('auth')->group(function () {
         Route::post('/products', [MasterDataController::class, 'storeProduct'])->name('products.store');
         Route::patch('/products/{product}/toggle', [MasterDataController::class, 'toggleProduct'])->name('products.toggle');
     });
+
+    // จัดการผู้ใช้งาน: เฉพาะผู้ดูแลระบบที่ผ่าน Gate manage-users
+    Route::middleware('can:manage-users')
+        ->prefix('admin')
+        ->name('admin.')
+        ->group(function () {
+            Route::get('/users', [UserController::class, 'index'])->name('users.index');
+            Route::post('/users', [UserController::class, 'store'])->name('users.store');
+            Route::patch('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        });
 
 });
