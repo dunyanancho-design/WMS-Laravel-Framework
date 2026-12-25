@@ -43,6 +43,9 @@ Route::middleware(['auth', 'active.user'])->group(function () {
 
     Route::get('/movements', [StockMovementController::class, 'index'])->name('movements.index');
     Route::get('/movements/export', [StockMovementController::class, 'exportCsv'])->name('movements.export');
+    Route::get('/movements/documents/{documentNo}', [StockMovementController::class, 'document'])
+        ->where('documentNo', '[A-Za-z0-9\-_]+')
+        ->name('movements.document');
 
     Route::get('/labels', [LabelController::class, 'index'])->name('labels.index');
 
@@ -62,7 +65,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::patch('/products/{product}/toggle', [MasterDataController::class, 'toggleProduct'])->name('products.toggle');
     });
 
-    // จัดการผู้ใช้งาน: เฉพาะผู้ดูแลระบบที่ผ่าน Gate manage-users
+    // จัดการผู้ใช้งานและกลับยอดสต็อก: เฉพาะผู้ดูแลระบบที่ผ่าน Gate manage-users
     Route::middleware('can:manage-users')
         ->prefix('admin')
         ->name('admin.')
@@ -70,6 +73,9 @@ Route::middleware(['auth', 'active.user'])->group(function () {
             Route::get('/users', [UserController::class, 'index'])->name('users.index');
             Route::post('/users', [UserController::class, 'store'])->name('users.store');
             Route::patch('/users/{user}', [UserController::class, 'update'])->name('users.update');
+
+            Route::post('/movements/{movement}/reverse', [StockMovementController::class, 'reverse'])
+                ->name('movements.reverse');
         });
 
 });

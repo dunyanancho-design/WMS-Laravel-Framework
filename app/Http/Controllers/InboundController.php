@@ -34,6 +34,7 @@ class InboundController extends Controller
     public function store(Request $request, StockService $stockService)
     {
         $validated = $request->validate([
+            'idempotency_key'         => ['nullable', 'string', 'max:100'],
             'document_no'             => ['required', 'string', 'max:50'],
             'warehouse_id'            => ['required', 'exists:warehouses,id'],
             'received_at'             => ['nullable', 'date'],
@@ -50,9 +51,21 @@ class InboundController extends Controller
         ]);
 
         $receivedAt = $validated['received_at'] ?? Carbon::today()->toDateString();
+        $userId     = (int) $request->user()->id;
+        $baseKey    = trim((string) ($validated['idempotency_key'] ?? ''));
 
-        DB::transaction(function () use ($validated, $receivedAt, $stockService) {
-            foreach ($validated['items'] as $item) {
+        if ($baseKey === '') {
+            $baseKey = 'inbound:' . $userId . ':' . hash('sha256', json_encode([
+                'document_no'  => $validated['document_no'],
+                'warehouse_id' => $validated['warehouse_id'],
+                'received_at'  => $receivedAt,
+                'reference'    => $validated['reference'] ?? null,
+                'items'        => $validated['items'],
+            ]));
+        }
+
+        DB::transaction(function () use ($validated, $receivedAt, $userId, $baseKey, $stockService) {
+            foreach ($validated['items'] as $index => $item) {
                 $product  = Product::findOrFail($item['product_id']);
                 $unitCost = (isset($item['unit_cost']) && $item['unit_cost'] !== '')
                     ? (float) $item['unit_cost']
@@ -84,17 +97,21 @@ class InboundController extends Controller
                     $lotId = $lot->id;
                 }
 
+                $lineKey = substr(hash('sha256', $baseKey . ':line:' . $index), 0, 120);
+
                 $stockService->adjust([
-                    'document_no'    => $validated['document_no'],
-                    'type'           => 'in',
-                    'warehouse_id'   => $validated['warehouse_id'],
-                    'location_id'    => $item['location_id'] ?? null,
-                    'product_id'     => $product->id,
-                    'product_lot_id' => $lotId,
-                    'quantity_delta' => (int) $item['quantity'],
-                    'unit_cost'      => $unitCost,
-                    'reference'      => $validated['reference'] ?? null,
-                    'note'           => $validated['note'] ?? null,
+                    'document_no'     => $validated['document_no'],
+                    'type'            => 'in',
+                    'warehouse_id'    => $validated['warehouse_id'],
+                    'location_id'     => $item['location_id'] ?? null,
+                    'product_id'      => $product->id,
+                    'product_lot_id'  => $lotId,
+                    'user_id'         => $userId,
+                    'idempotency_key' => $lineKey,
+                    'quantity_delta'  => (int) $item['quantity'],
+                    'unit_cost'       => $unitCost,
+                    'reference'       => $validated['reference'] ?? null,
+                    'note'            => $validated['note'] ?? null,
                 ]);
             }
         });

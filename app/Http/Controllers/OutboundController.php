@@ -48,6 +48,7 @@ class OutboundController extends Controller
     public function store(Request $request, StockService $stockService)
     {
         $validated = $request->validate([
+            'idempotency_key'      => ['nullable', 'string', 'max:100'],
             'document_no'        => ['required', 'string', 'max:50'],
             'reference'          => ['nullable', 'string', 'max:100'],
             'note'               => ['nullable', 'string', 'max:500'],
@@ -56,15 +57,27 @@ class OutboundController extends Controller
             'items.*.quantity'   => ['required', 'integer', 'min:1'],
         ]);
 
-        // รวมยอดตาม stock_id เผื่อผู้ใช้เลือกซ้ำ 2 แถวในบิลเดียว
+        // รวมยอดตาม stock_id เผื่อผู้ใช้เลือกซ้ำ 2 แถวในบิลเดียว และเรียง id เพื่อลดโอกาส deadlock[cite: 16]
         $mergedQuantities = [];
         foreach ($validated['items'] as $item) {
             $stockId = (int) $item['stock_id'];
             $mergedQuantities[$stockId] = ($mergedQuantities[$stockId] ?? 0) + (int) $item['quantity'];
         }
+        ksort($mergedQuantities);
+
+        $userId  = (int) $request->user()->id;
+        $baseKey = trim((string) ($validated['idempotency_key'] ?? ''));
+
+        if ($baseKey === '') {
+            $baseKey = 'outbound:' . $userId . ':' . hash('sha256', json_encode([
+                'document_no' => $validated['document_no'],
+                'reference'   => $validated['reference'] ?? null,
+                'items'       => $mergedQuantities,
+            ]));
+        }
 
         try {
-            DB::transaction(function () use ($validated, $mergedQuantities, $stockService) {
+            DB::transaction(function () use ($validated, $mergedQuantities, $userId, $baseKey, $stockService) {
                 foreach ($mergedQuantities as $stockId => $qtyOut) {
                     $stock = WarehouseStock::with(['product', 'lot'])
                         ->whereKey($stockId)
@@ -72,18 +85,21 @@ class OutboundController extends Controller
                         ->firstOrFail();
 
                     $unitCost = $stock->lot?->unit_cost ?? $stock->product?->unit_cost ?? 0;
+                    $lineKey  = substr(hash('sha256', $baseKey . ':stock:' . $stockId), 0, 120);
 
                     $stockService->adjust([
-                        'document_no'    => $validated['document_no'],
-                        'type'           => 'out',
-                        'warehouse_id'   => $stock->warehouse_id,
-                        'location_id'    => $stock->location_id,
-                        'product_id'     => $stock->product_id,
-                        'product_lot_id' => $stock->product_lot_id,
-                        'quantity_delta' => -$qtyOut,
-                        'unit_cost'      => $unitCost,
-                        'reference'      => $validated['reference'] ?? null,
-                        'note'           => $validated['note'] ?? null,
+                        'document_no'     => $validated['document_no'],
+                        'type'            => 'out',
+                        'warehouse_id'    => $stock->warehouse_id,
+                        'location_id'     => $stock->location_id,
+                        'product_id'      => $stock->product_id,
+                        'product_lot_id'  => $stock->product_lot_id,
+                        'user_id'         => $userId,
+                        'idempotency_key' => $lineKey,
+                        'quantity_delta'  => -$qtyOut,
+                        'unit_cost'       => $unitCost,
+                        'reference'       => $validated['reference'] ?? null,
+                        'note'            => $validated['note'] ?? null,
                     ]);
                 }
             });

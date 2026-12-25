@@ -13,7 +13,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
                 <h1 class="text-xl font-bold text-slate-900">ประวัติความเคลื่อนไหวสต็อก (Stock Movements Ledger)</h1>
-                <p class="text-sm text-slate-500">สมุดบัญชีรับเข้า เบิกออก ย้ายพิกัด และปรับยอดย้อนหลังทั้งหมด</p>
+                <p class="text-sm text-slate-500">สมุดบัญชีรับเข้า เบิกออก ย้ายพิกัด ปรับยอด และใบกลับยอดย้อนหลังทั้งหมด</p>
             </div>
             <a href="{{ route('movements.export', request()->query()) }}"
                 class="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm">
@@ -41,7 +41,7 @@
         <form method="GET" action="{{ route('movements.index') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
             <div class="md:col-span-3">
                 <label class="block text-[11px] font-medium text-slate-600 mb-1">ค้นหา (เลขที่เอกสาร / SKU / Lot / อ้างอิง)</label>
-                <input type="text" name="q" value="{{ $filters['q'] }}" placeholder="เช่น GR-, GI-, LOT-"
+                <input type="text" name="q" value="{{ $filters['q'] }}" placeholder="เช่น GR-, GI-, REV-, LOT-"
                     class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
             </div>
 
@@ -49,7 +49,14 @@
                 <label class="block text-[11px] font-medium text-slate-600 mb-1">ประเภท</label>
                 <select name="type" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
                     <option value="">ทุกประเภท</option>
-                    @foreach(['in' => 'รับเข้า (in)', 'out' => 'เบิกออก (out)', 'transfer_in' => 'ย้ายเข้า (transfer_in)', 'transfer_out' => 'ย้ายออก (transfer_out)', 'adjust' => 'ปรับยอด (adjust)'] as $val => $label)
+                    @foreach([
+                        'in' => 'รับเข้า (in)',
+                        'out' => 'เบิกออก (out)',
+                        'transfer_in' => 'ย้ายเข้า (transfer_in)',
+                        'transfer_out' => 'ย้ายออก (transfer_out)',
+                        'adjust' => 'ปรับยอด (adjust)',
+                        'reversal' => 'กลับยอด (reversal)',
+                    ] as $val => $label)
                         <option value="{{ $val }}" @selected($filters['type'] === $val)>{{ $label }}</option>
                     @endforeach
                 </select>
@@ -108,20 +115,46 @@
                                 $badgeClass = match($mv->type) {
                                     'in', 'transfer_in' => 'bg-emerald-100 text-emerald-700',
                                     'out', 'transfer_out' => 'bg-orange-100 text-orange-700',
+                                    'reversal' => 'bg-purple-100 text-purple-700',
                                     default => 'bg-sky-100 text-sky-700',
                                 };
+                                $isVoided = ! is_null($mv->voided_at);
                             @endphp
-                            <tr>
+                            <tr class="{{ $isVoided ? 'bg-rose-50/50 text-slate-500' : '' }}">
                                 <td class="py-3 px-4 text-xs text-slate-500 whitespace-nowrap font-mono">
                                     {{ optional($mv->created_at)->format('d/m/Y H:i') }}
                                 </td>
-                                <td class="py-3 px-4 font-mono text-xs font-medium text-slate-900 whitespace-nowrap">
-                                    {{ $mv->document_no }}
+                                <td class="py-3 px-4 font-mono text-xs font-medium whitespace-nowrap">
+                                    @if($mv->document_no)
+                                        <a href="{{ route('movements.document', $mv->document_no) }}"
+                                            target="_blank"
+                                            rel="noopener"
+                                            class="text-indigo-600 hover:text-indigo-800 underline underline-offset-2"
+                                            title="เปิดหน้าพิมพ์ใบรายการ {{ $mv->document_no }}">
+                                            {{ $mv->document_no }}
+                                        </a>
+                                    @else
+                                        <span class="text-slate-400">-</span>
+                                    @endif
                                 </td>
-                                <td class="py-3 px-4 whitespace-nowrap">
-                                    <span class="px-2 py-0.5 rounded-full text-xs font-medium {{ $badgeClass }}">
-                                        {{ $mv->type }}
-                                    </span>
+                                <td class="py-3 px-4 whitespace-nowrap space-y-1">
+                                    <div>
+                                        <span class="px-2 py-0.5 rounded-full text-xs font-medium {{ $badgeClass }}">
+                                            {{ $mv->type }}
+                                        </span>
+                                    </div>
+                                    @if($isVoided)
+                                        <div>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-700">
+                                                VOIDED
+                                            </span>
+                                            @if($mv->reversalMovement?->document_no)
+                                                <span class="text-[10px] font-mono text-rose-600">
+                                                    → {{ $mv->reversalMovement->document_no }}
+                                                </span>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="py-3 px-4">
                                     <div class="font-medium text-slate-900">{{ $mv->product?->name }}</div>
@@ -142,6 +175,11 @@
                                         <div class="font-mono text-slate-700">{{ $mv->reference }}</div>
                                     @endif
                                     <div class="truncate" title="{{ $mv->note }}">{{ $mv->note ?? '-' }}</div>
+                                    @if($isVoided && $mv->void_reason)
+                                        <div class="text-[11px] text-rose-600 truncate" title="{{ $mv->void_reason }}">
+                                            เหตุผลยกเลิก: {{ $mv->void_reason }}
+                                        </div>
+                                    @endif
                                 </td>
                             </tr>
                         @empty

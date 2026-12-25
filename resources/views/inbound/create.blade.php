@@ -43,8 +43,9 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('inbound.store') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-6">
+        <form id="inbound-form" method="POST" action="{{ route('inbound.store') }}" class="bg-white rounded-xl shadow-sm border border-slate-200 p-6 space-y-6">
             @csrf
+            <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', (string) \Illuminate\Support\Str::uuid()) }}">
 
             <!-- ส่วนหัวเอกสาร -->
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -181,7 +182,7 @@
                 <a href="{{ route('dashboard') }}" class="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 hover:bg-slate-50">
                     ยกเลิก
                 </a>
-                <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm">
+                <button id="inbound-submit-btn" type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm">
                     บันทึกรับเข้าทั้งหมด
                 </button>
             </div>
@@ -260,6 +261,16 @@
                 el.textContent = `รายการที่ #${idx + 1}`;
             });
         }
+
+        const inboundForm = document.getElementById('inbound-form');
+        const inboundSubmitBtn = document.getElementById('inbound-submit-btn');
+        inboundForm.addEventListener('submit', () => {
+            if (inboundSubmitBtn.disabled) {
+                return;
+            }
+            inboundSubmitBtn.disabled = true;
+            inboundSubmitBtn.textContent = 'กำลังบันทึก...';
+        });
     </script>
 </body>
 </html>
